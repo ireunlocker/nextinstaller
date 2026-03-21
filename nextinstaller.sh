@@ -40,13 +40,40 @@ print_error() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Variables de entorno por defecto
-PROJECT_PATH="/var/www/tsolucionbrasil"
-REPO_URL="https://github.com/ireunlocker/web_tusolucionbrasil.git"
-
 print_banner
 
-# Selección de modo
+# --- Inputs Interactivos ---
+echo -e "${YELLOW}🔹 Configuración inicial del proyecto:${NC}"
+read -p "Nombre del proyecto (ej: tsolucionbrasil): " PROJECT_NAME
+PROJECT_NAME=${PROJECT_NAME:-tsolucionbrasil}
+
+read -p "URL del repositorio Git: " REPO_URL
+REPO_URL=${REPO_URL:-https://github.com/ireunlocker/web_tusolucionbrasil.git}
+
+read -p "Ruta de despliegue [/var/www/$PROJECT_NAME]: " PROJECT_PATH
+PROJECT_PATH=${PROJECT_PATH:-/var/www/$PROJECT_NAME}
+
+echo -e "\n${YELLOW}🔹 Configuración de Dominios:${NC}"
+read -p "Dominio Web (Landing) [tsolucionbrasil.com]: " DOMAIN_WEB
+DOMAIN_WEB=${DOMAIN_WEB:-tsolucionbrasil.com}
+
+read -p "Dominio App (Frontend) [app.tsolucionbrasil.com]: " DOMAIN_APP
+DOMAIN_APP=${DOMAIN_APP:-app.tsolucionbrasil.com}
+
+read -p "Dominio API (Backend) [api.tsolucionbrasil.com]: " DOMAIN_API
+DOMAIN_API=${DOMAIN_API:-api.tsolucionbrasil.com}
+
+echo -e "\n${YELLOW}🔹 Configuración de Puertos (Internos):${NC}"
+read -p "Puerto Web [8080]: " PORT_WEB
+PORT_WEB=${PORT_WEB:-8080}
+
+read -p "Puerto App [3000]: " PORT_APP
+PORT_APP=${PORT_APP:-3000}
+
+read -p "Puerto API [3001]: " PORT_API
+PORT_API=${PORT_API:-3001}
+
+# Selección de modo mediante argumentos
 INSTALL_MODE=false
 SETUP_MODE=false
 SKIP_GIT=false
@@ -57,13 +84,16 @@ for arg in "$@"; do
     if [[ "$arg" == "--skip-git" ]]; then SKIP_GIT=true; fi
 done
 
-if [[ "$INSTALL_MODE" == true ]]; then
-    echo -e "${YELLOW}MODO INSTALACIÓN COMPLETA ACTIVADO${NC}"
-fi
+# Resumen de configuración
+echo -e "\n${GREEN}Resumen de configuración:${NC}"
+echo "  - Proyecto: $PROJECT_NAME"
+echo "  - Web: $DOMAIN_WEB -> $PORT_WEB"
+echo "  - App: $DOMAIN_APP -> $PORT_APP"
+echo "  - API: $DOMAIN_API -> $PORT_API"
+echo ""
 
-if [[ "$SETUP_MODE" == true ]]; then
-    echo -e "${YELLOW}MODO CONFIGURACIÓN NGINX/SSL ACTIVADO${NC}"
-fi
+if [[ "$INSTALL_MODE" == true ]]; then echo -e "${YELLOW}MODO INSTALACIÓN ACTIVADO${NC}"; fi
+if [[ "$SETUP_MODE" == true ]]; then echo -e "${YELLOW}MODO CONFIGURACIÓN NGINX/SSL ACTIVADO${NC}"; fi
 
 # ============================================================
 # 1. Instalación de Dependencias (Solo con --install)
@@ -112,9 +142,9 @@ if [[ "$SETUP_MODE" == true ]]; then
     fi
 
     declare -A DOMAINS=(
-        ["tsolucionbrasil.com"]="8080"
-        ["app.tsolucionbrasil.com"]="3000"
-        ["api.tsolucionbrasil.com"]="3001"
+        ["$DOMAIN_WEB"]="$PORT_WEB"
+        ["$DOMAIN_APP"]="$PORT_APP"
+        ["$DOMAIN_API"]="$PORT_API"
     )
 
     for DOMAIN in "${!DOMAINS[@]}"; do
@@ -144,13 +174,13 @@ EOF"
         sudo ln -sf "$NGINX_CONF" "/etc/nginx/sites-enabled/"
         sudo rm -f /etc/nginx/sites-enabled/default
         
-        sudo systemctl restart nginx
+        sudo systemctl restart nginx || echo "Aviso: Nginx no pudo reiniciarse. Verifica configuraciones."
         
         print_step "Generando SSL para $DOMAIN..."
         sudo certbot --nginx --non-interactive --agree-tos -m "$SSL_EMAIL" -d "$DOMAIN"
     done
     
-    print_step "Configuración inicial completada."
+    print_step "Configuración inicial de Nginx y SSL completada."
 fi
 
 # ============================================================
@@ -166,21 +196,17 @@ if [[ "$INSTALL_MODE" == true ]]; then
     fi
 
     if [[ "$SCRIPT_DIR" != "$PROJECT_PATH" ]]; then
-        echo "Clonando/Sincronizando archivos en $PROJECT_PATH..."
+        echo "Cambiando archivos al directorio oficial de despliegue..."
         if [[ -d "$PROJECT_PATH/.git" ]]; then
-            echo "El repositorio ya existe en el destino, saltando clonación."
+            echo "El repositorio ya existe en el destino."
         else
-            # Si ya estamos en un repo git, intentamos copiar archivos locales en lugar de clonar de nuevo
             if [[ -d ".git" ]]; then
-                echo "Sincronizando archivos locales hacia $PROJECT_PATH..."
                 sudo cp -r . "$PROJECT_PATH/"
             else
-                echo "Clonando desde GitHub..."
                 git clone "$REPO_URL" "$PROJECT_PATH"
             fi
         fi
         
-        echo -e "${GREEN}Cambiando al directorio oficial de despliegue...${NC}"
         cd "$PROJECT_PATH"
         SCRIPT_DIR="$PROJECT_PATH"
     fi
@@ -203,10 +229,8 @@ if [[ "$SKIP_GIT" == true ]]; then
     print_step "⏭️  Saltando sincronización con GitHub (--skip-git)"
 else
     print_step "📥 Descargando últimos cambios de GitHub..."
-    # Intentar descargar, pero no fallar si hay error de autenticación (útil si ya se sincronizó localmente)
     if ! git fetch origin main 2>/dev/null; then
-        echo -e "${YELLOW}⚠️  Aviso: Error de autenticación en GitHub. Saltando sincro...${NC}"
-        echo -e "   (Usa --skip-git para evitar este mensaje en el futuro)"
+        echo -e "${YELLOW}⚠️  Aviso: Error al conectar con GitHub. Continuando con archivos locales...${NC}"
     else
         git reset --hard origin/main
         git pull origin main
@@ -272,7 +296,6 @@ load_env "app/frontend/.env.local"
 # Verificación crítica para el build
 if [[ -z "$NEXT_PUBLIC_SUPABASE_URL" ]]; then
     print_error "La variable NEXT_PUBLIC_SUPABASE_URL está vacía. El build de Next.js podría fallar."
-    # No detenemos el script, dejamos que docker-compose falle si es necesario
 fi
 
 # 3.3 Limpieza Local
@@ -281,6 +304,8 @@ rm -rf app/backend/dist app/frontend/.next app/frontend/out || true
 
 # 3.4 Docker Build & Up
 print_step "🏗️ Construyendo imágenes y levantando contenedores (Docker)..."
+# Exportar puertos para Docker Compose
+export PORT_WEB PORT_APP PORT_API
 docker builder prune -f
 docker compose build --no-cache
 docker compose up -d
@@ -319,7 +344,7 @@ echo "        🎉 ¡DESPLIEGUE COMPLETADO CON ÉXITO!                     "
 echo "================================================================="
 echo -e "${NC}"
 echo "Dominios activos:"
-echo " - Landing:  https://tsolucionbrasil.com"
-echo " - App:      https://app.tsolucionbrasil.com"
-echo " - API:      https://api.tsolucionbrasil.com"
+echo " - Landing:  https://$DOMAIN_WEB"
+echo " - App:      https://$DOMAIN_APP"
+echo " - API:      https://$DOMAIN_API"
 echo ""
