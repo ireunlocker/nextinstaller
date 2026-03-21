@@ -213,13 +213,48 @@ else
     fi
 fi
 
-# 3.2 Carga de Variables de Entorno
-print_step "🌐 Cargando variables de entorno..."
+# 3.2 Configuración de Variables de Entorno
+print_step "⚙️  Configurando variables de entorno para los 3 servicios..."
 
-# Usar un método más robusto para exportar variables (maneja mejor espacios y caracteres especiales)
+# Función para preparar archivos .env (crea desde .env.example si existe)
+prepare_env() {
+    local env_file="$1"
+    local service_name="$2"
+    local template="${env_file}.example"
+    
+    if [[ ! -f "$env_file" ]]; then
+        echo -e "  Configurando $service_name..."
+        if [[ -f "$template" ]]; then
+            cp "$template" "$env_file"
+            echo -e "  ${GREEN}✔${NC} Creado $env_file desde plantilla."
+        else
+            touch "$env_file"
+            echo -e "  ${YELLOW}⚠️${NC} Creado $env_file vacío (no se encontró plantilla)."
+        fi
+    fi
+}
+
+# Asegurar que los archivos existan
+prepare_env "app/backend/.env" "API (Backend)"
+prepare_env "app/frontend/.env.local" "App (Frontend)"
+# Landing/Web (si requiere variables específicas)
+if [[ -d "app/landing" ]]; then
+    prepare_env "app/landing/.env" "Landing (Web)"
+fi
+
+echo -e "\n${YELLOW}👉 ACCIÓN REQUERIDA:${NC}"
+echo -e "El script se ha detenido para que puedas configurar tus credenciales."
+echo -e "Por favor, abre otra terminal o usa el editor para ajustar los archivos en:"
+echo -e "  - ${GREEN}$PROJECT_PATH/app/backend/.env${NC}"
+echo -e "  - ${GREEN}$PROJECT_PATH/app/frontend/.env.local${NC}"
+[[ -d "app/landing" ]] && echo -e "  - ${GREEN}$PROJECT_PATH/app/landing/.env${NC}"
+
+echo -e "\n${YELLOW}Nota:${NC} Es crítico configurar NEXT_PUBLIC_SUPABASE_URL para el build de Frontend."
+read -p "Presiona [Enter] una vez hayas guardado todos los archivos para continuar..." continue_build
+
+# Carga de Variables para validación y uso en el script
 load_env() {
     if [[ -f "$1" ]]; then
-        echo -e "  Cargando $1..."
         set -a
         # shellcheck disable=SC1090
         source "$1"
@@ -232,11 +267,12 @@ load_env() {
 
 load_env "app/backend/.env"
 load_env "app/frontend/.env.local"
+[[ -d "app/landing" ]] && load_env "app/landing/.env"
 
-# Verificación para el build
+# Verificación crítica para el build
 if [[ -z "$NEXT_PUBLIC_SUPABASE_URL" ]]; then
-    print_error "La variable NEXT_PUBLIC_SUPABASE_URL está vacía. Verifica app/frontend/.env.local"
-    # No detenemos el script aquí, dejaremos que docker-compose falle si es necesario
+    print_error "La variable NEXT_PUBLIC_SUPABASE_URL está vacía. El build de Next.js podría fallar."
+    # No detenemos el script, dejamos que docker-compose falle si es necesario
 fi
 
 # 3.3 Limpieza Local
