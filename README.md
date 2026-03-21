@@ -36,5 +36,5 @@ pm2 restart tu_proyecto
 
 ---
 
-**Mejorado para: ireunlocker, flipoteca, lead_inmofinan.**
+**Mejorado para:.**
 Sitio web: [www.ireunlocker.com](https://www.ireunlocker.com)
